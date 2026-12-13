@@ -1,0 +1,111 @@
+services:
+  kafka:
+    image: confluentinc/cp-kafka:7.7.1
+    container_name: kafka-broker
+    hostname: kafka
+    ports:
+      - "9092:9092"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: 'broker,controller'
+      KAFKA_CONTROLLER_QUORUM_VOTERS: '1@kafka:29093'
+      KAFKA_CONTROLLER_LISTENER_NAMES: 'CONTROLLER'
+      CLUSTER_ID: 'MkU3OEVBNTcwNTJENDM2Qk'
+
+      KAFKA_LISTENERS: 'PLAINTEXT://kafka:29092,CONTROLLER://kafka:29093,PLAINTEXT_HOST://0.0.0.0:9092'
+      KAFKA_ADVERTISED_LISTENERS: 'PLAINTEXT://kafka:29092,PLAINTEXT_HOST://localhost:9092'
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: 'CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT'
+      KAFKA_INTER_BROKER_LISTENER_NAME: 'PLAINTEXT'
+
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: 'true'
+
+    volumes:
+      - kafka_data:/var/lib/kafka/data
+    networks:
+      - data_pipeline_net
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: postgres-db
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: adminpassword
+      POSTGRES_DB: ecommerce_dw
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - data_pipeline_net
+
+  s3-storage:
+    image: rustfs/rustfs:latest
+    container_name: s3-storage
+    ports:
+      - "9000:9000"   # API compatibil AWS S3 (boto3)
+      - "9001:9001"   # Interfață Web (http://localhost:9001)
+    environment:
+      RUSTFS_ACCESS_KEY: minioadmin
+      RUSTFS_SECRET_KEY: minioadminpassword
+      RUSTFS_ADDRESS: "0.0.0.0:9000"
+      RUSTFS_CONSOLE_ADDRESS: "0.0.0.0:9001"
+      RUSTFS_CONSOLE_ENABLE: "true"
+    volumes:
+      - minio_data:/data
+    networks:
+      - data_pipeline_net
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.8-alpine
+    container_name: clickhouse-dw
+    ports:
+      - "8123:8123"   # Port HTTP (pentru Python clickhouse-connect / SQL)
+      - "9005:9000"   # Port nativ (mapat pe 9005 ca să nu se bată cu S3-storage de pe 9000)
+    environment:
+      CLICKHOUSE_DB: ecommerce_analytics
+      CLICKHOUSE_USER: admin
+      CLICKHOUSE_PASSWORD: adminpassword
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: 1
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+    networks:
+      - data_pipeline_net
+
+  airflow:
+    image: apache/airflow:2.10.3-python3.11
+    container_name: airflow-orchestrator
+    ports:
+      - "8080:8080"
+    environment:
+      AIRFLOW__CORE__EXECUTOR: LocalExecutor
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://admin:adminpassword@postgres:5432/airflow_meta
+      AIRFLOW__CORE__FERNET_KEY: ''
+      AIRFLOW__CORE__DAGS_ARE_PAUSED_AT_CREATION: 'false'
+      AIRFLOW__CORE__LOAD_EXAMPLES: 'false'
+      AIRFLOW__WEBSERVER__SECRET_KEY: 'super_secret_airflow_key'
+      _AIRFLOW_WWW_USER_USERNAME: admin
+      _AIRFLOW_WWW_USER_PASSWORD: admin
+      # Instalăm automat librăriile necesare DAG-ului nostru la pornire
+      _PIP_ADDITIONAL_REQUIREMENTS: "boto3 pandas pyarrow psycopg2-binary clickhouse-connect"
+    volumes:
+      - ./airflow/dags:/opt/airflow/dags
+    command: standalone
+    depends_on:
+      - postgres
+    networks:
+      - data_pipeline_net
+
+volumes:
+  kafka_data:
+  postgres_data:
+  minio_data:
+  clickhouse_data:
+  airflow_data:
+
+networks:
+  data_pipeline_net:
+    driver: bridge
