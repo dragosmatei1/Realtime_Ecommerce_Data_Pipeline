@@ -99,12 +99,37 @@ services:
     networks:
       - data_pipeline_net
 
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: fastapi-service
+    ports:
+      - "8000:8000"
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ecommerce_dw
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: adminpassword
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: 8123
+      CLICKHOUSE_DB: ecommerce_analytics
+      CLICKHOUSE_USER: admin
+      CLICKHOUSE_PASSWORD: adminpassword
+    depends_on:
+      - postgres
+      - clickhouse
+    networks:
+      - data_pipeline_net
+
 volumes:
   kafka_data:
   postgres_data:
   minio_data:
   clickhouse_data:
   airflow_data:
+  api:
 
 networks:
   data_pipeline_net:
